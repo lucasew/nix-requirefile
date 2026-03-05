@@ -1,0 +1,45 @@
+[tools]
+"ubi:lucasew/workspaced" = "0.2.1"
+
+[tasks.lint]
+run = "workspaced codebase lint"
+
+[tasks.fmt]
+run = "workspaced codebase format"
+
+[tasks."install:detect"]
+hide = true
+run = '''
+if [ -f package.json ]; then
+  if [ -f bun.lockb ] || [ -f bun.lock ]; then bun install;
+  elif [ -f pnpm-lock.yaml ]; then pnpm install;
+  elif [ -f yarn.lock ]; then yarn install;
+  else npm install; fi
+elif [ -f Cargo.toml ]; then
+  cargo fetch
+elif [ -f requirements.txt ]; then
+  pip install -r requirements.txt
+else
+  echo "No standard package manager detected. Skipping install."
+fi
+'''
+
+[tasks.install]
+depends = ["install:*"]
+
+[tasks."test:dummy"]
+run = "true"
+hide = true
+
+[tasks.test]
+depends = ["test:*"]
+
+[tasks."codegen:dummy"]
+run = "true"
+hide = true
+
+[tasks.codegen]
+depends = ["codegen:*"]
+
+[tasks.ci]
+depends = ["lint", "test"]
