@@ -1,5 +1,5 @@
 [tools]
-"ubi:lucasew/workspaced" = "0.2.1"
+"github:lucasew/workspaced" = "0.2.1"
 
 [tasks.lint]
 run = "workspaced codebase lint"
