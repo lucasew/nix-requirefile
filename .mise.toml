@@ -1,0 +1,5 @@
+[tasks."test:python"]
+run = "python3 -m py_compile ingest_url"
+
+[tasks."ci"]
+depends = ["test:python"]

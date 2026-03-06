@@ -9,71 +9,96 @@ from time import time
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=10)
 
-parser = ArgumentParser()
-parser.add_argument("urls", type=str, nargs='+', help="URLs to fetch")
-parser.add_argument("-u,--user-agent", dest="user_agent", type=str, default="Mozilla/5.0 (X11; Linux x86_64; rv:102.0) Gecko/20100101 Firefox/102.0", help="User agent for the requests")
-parser.add_argument("-o,--output", dest="output", type=Path, default=Path(__file__).parent / "data")
+CHUNK_SIZE = 16 * 1024
+REQUEST_TIMEOUT = 5
+MAX_RETRIES = 3
+PRINT_INTERVAL = 5
 
-args = parser.parse_args()
+def report_error(err_msg: str, exc: Exception = None):
+    """Centralized error reporting function."""
+    if exc:
+        logger.error(f"{err_msg}: {exc}", exc_info=True)
+    else:
+        logger.error(err_msg)
 
-(args.output / "http" / "sha1").mkdir(exist_ok=True, parents=True)
-(args.output / "http" / "sha256").mkdir(exist_ok=True, parents=True)
+class UrlIngester:
+    def __init__(self, output_dir: Path, user_agent: str):
+        self.output_dir = output_dir
+        self.user_agent = user_agent
 
+    def add_to_file(self, file: Path, item: str):
+        items = set()
+        if file.exists():
+            for line in file.open('r'):
+                line = line.strip()
+                if line == "":
+                    continue
+                items.add(line)
+        items.add(item)
+        items = list(items)
+        items.sort()
+        file.write_text('\n'.join(items))
+        return items
 
-logger.info("Initializing...")
-
-def add_to_file(file: Path, item: str):
-    items = set()
-    if file.exists():
-        for line in file.open('r'):
-            line = line.strip()
-            if line == "":
-                continue
-            items.add(line)
-    items.add(item)
-    items = list(items)
-    items.sort()
-    file.write_text('\n'.join(items))
-    return items
-
-def recon_url(url: str):
-    logger.info(f"Fetching '{url}'")
-    res = urlopen(
-        Request(url, headers={"User-Agent": args.user_agent}),
-        timeout=5
-    )
-    sha256hasher = hashlib.sha256()
-    sha1hasher = hashlib.sha1()
-    last_print=time()
-    while True:
-        buf = res.read(16*1024)
-        if not buf:
-            break
-        sha1hasher.update(buf)
-        sha256hasher.update(buf)
-        if (time() - last_print < 5):
-            logger.debug(f"Remaining for '{url}' {res.length/1024/1024}MB")
-            last_print = time()
-    logger.info(f"Saving hash sha1 for '{url}'")
-    sha1digest = sha1hasher.hexdigest()
-    sha1file = args.output / "http" / "sha1" / f"{sha1digest}.txt"
-    add_to_file(sha1file, url)
-
-    logger.info(f"Saving hash sha256 for '{url}'")
-    sha256digest = sha256hasher.hexdigest()
-    sha256file = args.output / "http" / "sha256" / f"{sha256digest}.txt"
-    add_to_file(sha256file, url)
-
-for url in args.urls:
-    timeout_remaining = 3
-    while True:
-        try:
-            recon_url(url)
-            break
-        except TimeoutError:
-            if timeout_remaining <= 0:
-                logger.debug("Giving up: too many retries")
+    def recon_url(self, url: str):
+        logger.info(f"Fetching '{url}'")
+        res = urlopen(
+            Request(url, headers={"User-Agent": self.user_agent}),
+            timeout=REQUEST_TIMEOUT
+        )
+        sha256hasher = hashlib.sha256()
+        sha1hasher = hashlib.sha1()
+        last_print=time()
+        while True:
+            buf = res.read(CHUNK_SIZE)
+            if not buf:
                 break
-            logger.debug("Request timeout, retrying...")
-            timeout_remaining -= 1
-            continue
+            sha1hasher.update(buf)
+            sha256hasher.update(buf)
+            if (time() - last_print < PRINT_INTERVAL):
+                logger.debug(f"Remaining for '{url}' {res.length/1024/1024}MB")
+                last_print = time()
+        logger.info(f"Saving hash sha1 for '{url}'")
+        sha1digest = sha1hasher.hexdigest()
+        sha1file = self.output_dir / "http" / "sha1" / f"{sha1digest}.txt"
+        self.add_to_file(sha1file, url)
+
+        logger.info(f"Saving hash sha256 for '{url}'")
+        sha256digest = sha256hasher.hexdigest()
+        sha256file = self.output_dir / "http" / "sha256" / f"{sha256digest}.txt"
+        self.add_to_file(sha256file, url)
+
+def main():
+    parser = ArgumentParser()
+    parser.add_argument("urls", type=str, nargs='+', help="URLs to fetch")
+    parser.add_argument("-u,--user-agent", dest="user_agent", type=str, default="Mozilla/5.0 (X11; Linux x86_64; rv:102.0) Gecko/20100101 Firefox/102.0", help="User agent for the requests")
+    parser.add_argument("-o,--output", dest="output", type=Path, default=Path(__file__).parent / "data")
+
+    args = parser.parse_args()
+
+    (args.output / "http" / "sha1").mkdir(exist_ok=True, parents=True)
+    (args.output / "http" / "sha256").mkdir(exist_ok=True, parents=True)
+
+    logger.info("Initializing...")
+
+    ingester = UrlIngester(args.output, args.user_agent)
+
+    for url in args.urls:
+        timeout_remaining = MAX_RETRIES
+        while True:
+            try:
+                ingester.recon_url(url)
+                break
+            except TimeoutError as e:
+                if timeout_remaining <= 0:
+                    report_error(f"Giving up on '{url}': too many retries", e)
+                    break
+                logger.debug("Request timeout, retrying...")
+                timeout_remaining -= 1
+                continue
+            except Exception as e:
+                report_error(f"Unexpected error fetching '{url}'", e)
+                break
+
+if __name__ == "__main__":
+    main()
