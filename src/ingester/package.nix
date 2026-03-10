@@ -13,7 +13,7 @@ stdenvNoCC.mkDerivation {
 
   installPhase = ''
     mkdir -p $out/bin
-    install -m755 ${./ingest_url} $out/bin/nix-requirefile-ingest
+    install -m755 ${./ingest_url.py} $out/bin/nix-requirefile-ingest
     # patchShebangs $out/bin/*
   '';
 }
