@@ -1,0 +1,1 @@
+- 2026-03-18: [SSRF pattern via unconstrained urllib.request.urlopen calls that allow file:// or ftp:// schemes]

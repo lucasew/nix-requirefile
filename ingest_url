@@ -38,6 +38,8 @@ def add_to_file(file: Path, item: str):
 
 def recon_url(url: str):
     logger.info(f"Fetching '{url}'")
+    if not url.startswith("http://") and not url.startswith("https://"):
+        raise ValueError(f"Invalid scheme in url '{url}'. Only http and https are allowed.")
     res = urlopen(
         Request(url, headers={"User-Agent": args.user_agent}),
         timeout=5
