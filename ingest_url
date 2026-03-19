@@ -9,37 +9,27 @@ from time import time
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=10)
 
-parser = ArgumentParser()
-parser.add_argument("urls", type=str, nargs='+', help="URLs to fetch")
-parser.add_argument("-u,--user-agent", dest="user_agent", type=str, default="Mozilla/5.0 (X11; Linux x86_64; rv:102.0) Gecko/20100101 Firefox/102.0", help="User agent for the requests")
-parser.add_argument("-o,--output", dest="output", type=Path, default=Path(__file__).parent / "data")
-
-args = parser.parse_args()
-
-(args.output / "http" / "sha1").mkdir(exist_ok=True, parents=True)
-(args.output / "http" / "sha256").mkdir(exist_ok=True, parents=True)
-
-
-logger.info("Initializing...")
+def report_error(err_msg: str, exc: Exception = None):
+    """Centralized error reporting function to handle unexpected errors."""
+    if exc:
+        logger.error(f"{err_msg}: {exc}", exc_info=True)
+    else:
+        logger.error(err_msg)
 
 def add_to_file(file: Path, item: str):
     items = set()
     if file.exists():
-        for line in file.open('r'):
-            line = line.strip()
-            if line == "":
-                continue
-            items.add(line)
-    items.add(item)
-    items = list(items)
-    items.sort()
-    file.write_text('\n'.join(items))
-    return items
+        items = {line.strip() for line in file.read_text().splitlines() if line.strip()}
 
-def recon_url(url: str):
+    items.add(item)
+    sorted_items = sorted(list(items))
+    file.write_text('\n'.join(sorted_items))
+    return sorted_items
+
+def fetch_and_hash_url(url: str, user_agent: str, output_dir: Path):
     logger.info(f"Fetching '{url}'")
     res = urlopen(
-        Request(url, headers={"User-Agent": args.user_agent}),
+        Request(url, headers={"User-Agent": user_agent}),
         timeout=5
     )
     sha256hasher = hashlib.sha256()
@@ -56,24 +46,43 @@ def recon_url(url: str):
             last_print = time()
     logger.info(f"Saving hash sha1 for '{url}'")
     sha1digest = sha1hasher.hexdigest()
-    sha1file = args.output / "http" / "sha1" / f"{sha1digest}.txt"
+    sha1file = output_dir / "http" / "sha1" / f"{sha1digest}.txt"
     add_to_file(sha1file, url)
 
     logger.info(f"Saving hash sha256 for '{url}'")
     sha256digest = sha256hasher.hexdigest()
-    sha256file = args.output / "http" / "sha256" / f"{sha256digest}.txt"
+    sha256file = output_dir / "http" / "sha256" / f"{sha256digest}.txt"
     add_to_file(sha256file, url)
 
-for url in args.urls:
-    timeout_remaining = 3
-    while True:
-        try:
-            recon_url(url)
-            break
-        except TimeoutError:
-            if timeout_remaining <= 0:
-                logger.debug("Giving up: too many retries")
+def main():
+    parser = ArgumentParser()
+    parser.add_argument("urls", type=str, nargs='+', help="URLs to fetch")
+    parser.add_argument("-u,--user-agent", dest="user_agent", type=str, default="Mozilla/5.0 (X11; Linux x86_64; rv:102.0) Gecko/20100101 Firefox/102.0", help="User agent for the requests")
+    parser.add_argument("-o,--output", dest="output", type=Path, default=Path(__file__).parent / "data")
+
+    args = parser.parse_args()
+
+    (args.output / "http" / "sha1").mkdir(exist_ok=True, parents=True)
+    (args.output / "http" / "sha256").mkdir(exist_ok=True, parents=True)
+
+    logger.info("Initializing...")
+
+    for url in args.urls:
+        timeout_remaining = 3
+        while True:
+            try:
+                fetch_and_hash_url(url, args.user_agent, args.output)
                 break
-            logger.debug("Request timeout, retrying...")
-            timeout_remaining -= 1
-            continue
+            except TimeoutError as e:
+                if timeout_remaining <= 0:
+                    report_error(f"Giving up on '{url}': too many retries", e)
+                    break
+                logger.debug("Request timeout, retrying...")
+                timeout_remaining -= 1
+                continue
+            except Exception as e:
+                report_error(f"Unexpected error fetching '{url}'", e)
+                break
+
+if __name__ == "__main__":
+    main()
