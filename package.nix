@@ -29,14 +29,14 @@ let
   urlsDrv = stdenvNoCC.mkDerivation {
     allowSubstitutes = false;
     preferLocalBuild = true;
-    name = "urls-${hashAlgo}-${hash}";
+    name = "urls-${hashAlgo}-${if hash != null then hash else "none"}";
 
     nativeBuildInputs = [ nix ];
 
     srcs = requireFileSources;
 
     installPhase = ''
-      hash="$(nix --extra-experimental-features nix-command hash to-base16 --type ${hashAlgo} ${lib.escapeShellArg hash})"
+      hash="$(nix --extra-experimental-features nix-command hash to-base16 --type ${hashAlgo} ${if hash != null then lib.escapeShellArg hash else "none"})"
       {
         for src in $srcs; do
           cat "$src/http/${hashAlgo}/$hash.txt" || true
