@@ -2,7 +2,6 @@
 , fetchurl
 , stdenvNoCC
 , nix
-, lib
 , requireFileSources ? [ ]
 }:
 { name ? null
@@ -25,22 +24,26 @@ let
   drvName = if name == null then baseNameOf (toString url) else name;
   hashAlgo = if sha256 != null then "sha256" else "sha1";
   hash = if sha256 != null then sha256 else sha1;
+  escapeShellArg = arg: "'${builtins.replaceStrings ["'"] ["'\\''"] (builtins.toString arg)}'";
 
   urlsDrv = stdenvNoCC.mkDerivation {
     allowSubstitutes = false;
     preferLocalBuild = true;
-    name = "urls-${hashAlgo}-${if hash != null then hash else "none"}";
+    name = "urls-${hashAlgo}-${hash}";
 
     nativeBuildInputs = [ nix ];
 
     srcs = requireFileSources;
 
     installPhase = ''
-      hash="$(nix --extra-experimental-features nix-command hash to-base16 --type ${hashAlgo} ${if hash != null then lib.escapeShellArg hash else "none"})"
+      safe_algo=${escapeShellArg hashAlgo}
+      safe_hash=${escapeShellArg hash}
+
+      b16hash="$(nix --extra-experimental-features nix-command hash to-base16 --type "$safe_algo" "$safe_hash")"
       {
         for src in $srcs; do
-          cat "$src/http/${hashAlgo}/$hash.txt" || true
-          cat "$src/${hashAlgo}/$hash.txt" || true
+          cat "$src/http/$safe_algo/$b16hash.txt" || true
+          cat "$src/$safe_algo/$b16hash.txt" || true
         done
       } > $out
     '';
