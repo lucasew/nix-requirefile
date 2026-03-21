@@ -2,6 +2,7 @@
 , fetchurl
 , stdenvNoCC
 , nix
+, lib
 , requireFileSources ? [ ]
 }:
 { name ? null
@@ -35,7 +36,7 @@ let
     srcs = requireFileSources;
 
     installPhase = ''
-      hash="$(nix --extra-experimental-features nix-command hash to-base16 --type ${hashAlgo} "${hash}")"
+      hash="$(nix --extra-experimental-features nix-command hash to-base16 --type ${hashAlgo} ${lib.escapeShellArg hash})"
       {
         for src in $srcs; do
           cat "$src/http/${hashAlgo}/$hash.txt" || true

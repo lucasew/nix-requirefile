@@ -1,0 +1,1 @@
+- 2024-03-21: [Command Injection via Unescaped Nix Variables] Always use lib.escapeShellArg when passing Nix strings to bash scripts to prevent command injection.
